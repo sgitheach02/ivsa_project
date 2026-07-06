@@ -24,6 +24,7 @@ from pathlib import Path
 
 from ivsa.core.ecs_formatter import export_ndjson
 from ivsa.core.exceptions import IvsaError
+from ivsa.core.kpi import build_kpi_report
 from ivsa.core.models import AnalysisMetadata, AnalysisResult, NetworkEndpoint
 from ivsa.core.parser import PcapAnalyzer
 from ivsa.core.reporter import DEFAULT_TEMPLATE_PATH, ReportBuilder
@@ -157,6 +158,8 @@ def run(args: argparse.Namespace) -> AnalysisResult:
         ipbx_version=args.ipbx_version,
         operator=args.operator,
         trunk_type=args.trunk_type,
+        sbc_sip_endpoint=", ".join(str(ip) for ip in args.sbc_sip_ip) if args.sbc_sip_ip else None,
+        sbc_rtp_endpoint=", ".join(str(ip) for ip in args.sbc_rtp_ip) if args.sbc_rtp_ip else None,
         total_packets_captured=analyzer.total_frame_count(),
         total_sip_messages=len(messages),
         total_sip_dialogs=len(dialogs),
@@ -164,6 +167,7 @@ def run(args: argparse.Namespace) -> AnalysisResult:
         ruleset_version=rules_config.metadata.ruleset_version,
     )
     result = AnalysisResult(metadata=metadata, checks=checks)
+    kpi_report = build_kpi_report(dialogs, messages)
 
     if args.ecs_output:
         logger.info("Export des événements ECS vers %s ...", args.ecs_output)
@@ -172,7 +176,7 @@ def run(args: argparse.Namespace) -> AnalysisResult:
 
     logger.info("Génération du rapport Word vers %s ...", args.output)
     builder = ReportBuilder(args.template)
-    builder.render(result, args.output, ruleset_sources=rules_config.metadata.sources)
+    builder.render(result, args.output, ruleset_sources=rules_config.metadata.sources, kpi=kpi_report)
     logger.info("Rapport généré avec succès : %s", args.output)
 
     return result

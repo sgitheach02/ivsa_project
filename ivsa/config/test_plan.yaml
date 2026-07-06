@@ -1,0 +1,325 @@
+# =============================================================================
+# IVSA - Plan de tests d'interopérabilité Trunk SIP (générique)
+#
+# Ce référentiel compile la structure canonique des campagnes de tests et
+# validation d'interopérabilité IPBX <-> opérateur, telle que documentée dans
+# la base de connaissances (guides de configuration Trunk SIP OTT et rapports
+# de tests d'interopérabilité de référence), sous forme entièrement générique :
+# aucun constructeur, opérateur ou société n'y est nommé. Les spécificités
+# d'un environnement (codecs imposés par la STAS, mode DTMF, transport fax,
+# numéros d'urgence...) sont portées par `trunk_profile` et surchargeables
+# au lancement de la campagne, sans modification du code applicatif.
+#
+# Chaque cas de test déclare un contrôle automatique (`check`) appliqué à la
+# capture réseau. Verdicts possibles :
+#   - OK          : le comportement attendu est observé dans la capture.
+#   - NOK         : un écart est observé (preuves par numéros de trame).
+#   - NON_TESTE   : le scénario n'est pas observable dans la capture fournie.
+#   - OBSERVATION : constat factuel nécessitant une validation humaine.
+#
+# `blocking: true` : un NOK sur ce cas rend la campagne NON VALIDE.
+# `blocking: false` : un NOK est signalé en réserve (VALIDE AVEC RÉSERVES).
+# =============================================================================
+
+metadata:
+  plan_name: "Plan de tests d'interopérabilité Trunk SIP"
+  plan_version: "1.0.0"
+  sources:
+    - "Guide de configuration Trunk SIP OTT (base documentaire générique)"
+    - "Rapports de tests d'interopérabilité IPBX/opérateur (base documentaire générique)"
+
+# -----------------------------------------------------------------------------
+# Profil de trunk attendu (caractéristiques contractuelles / STAS).
+# Toute valeur peut être surchargée par la CLI ou l'API au lancement.
+# -----------------------------------------------------------------------------
+trunk_profile:
+  transport: "UDP"
+  # Périodicité attendue du keep-alive SIP OPTIONS (supervision en tandem).
+  options_keepalive:
+    expected: true
+    period_seconds: 60
+    tolerance_seconds: 5
+  # Ordre de priorité des codecs imposé sur le trunk (identifiants canoniques).
+  codec_order: ["G729", "PCMA"]
+  codec_aliases:
+    G729: ["G729", "G.729", "ITU-T G.729"]
+    PCMA: ["PCMA", "G711A", "G.711A", "G711", "ITU-T G.711 PCMA"]
+    PCMU: ["PCMU", "G711U", "G.711U", "ITU-T G.711 PCMU"]
+    T38: ["T38", "T.38"]
+  ignored_codecs: ["telephone-event", "DynamicRTP-Type-101", "CN"]
+  # Mode DTMF attendu : rfc4733 (hors-bande, telephone-event), inband, ou both.
+  dtmf_mode: "rfc4733"
+  dtmf_indicators: ["telephone-event", "DynamicRTP-Type-101"]
+  # Transport fax autorisé sur le trunk : g711a, t38, ou both.
+  fax_transport: "g711a"
+  # Méthodes SIP autorisées sur le trunk (whitelist STAS).
+  allowed_methods: ["INVITE", "ACK", "CANCEL", "BYE", "OPTIONS", "UPDATE", "PRACK"]
+  # Masquage d'identité (CLIR) : valeurs acceptées de l'en-tête Privacy.
+  privacy_accepted_values: ["id", "user", "header", "user;id", "id;user"]
+  anonymous_from_pattern: "anonymous"
+  # Numéros d'urgence dont les INVITE doivent présenter le NDI (P-Asserted-Identity).
+  emergency_numbers: ["15", "17", "18", "112", "114", "115", "119", "191", "196", "197"]
+  # Enregistrement SIP du trunk : required, optional ou disabled.
+  registration: "optional"
+
+# -----------------------------------------------------------------------------
+# Catégories de fonctionnalités testées — structure canonique des rapports de
+# tests d'interopérabilité : Scénario / Problèmes rencontrés / Analyse et
+# recommandation, par catégorie.
+# -----------------------------------------------------------------------------
+categories:
+  - id: "BC"
+    name: "Appel de base"
+    scenario: >
+      Appels entrants et sortants entre l'IPBX et le réseau opérateur via le
+      Trunk SIP. Vérification de l'établissement (INVITE), de la libération
+      (BYE), de la négociation des codecs dans l'ordre imposé par le profil de
+      trunk, du mode DTMF et des méthodes SIP annoncées dans l'en-tête Allow.
+    cases:
+      - id: "BC-01"
+        title: "Établissement d'appel (INVITE → 200 OK)"
+        check: "invite_established"
+        blocking: true
+        rfc_refs: ["RFC 3261"]
+        recommendation: >
+          Vérifier le routage du Trunk SIP (adresses/ports du SBC opérateur),
+          l'authentification et le plan de numérotation de l'IPBX.
+      - id: "BC-02"
+        title: "Libération d'appel (BYE → 200 OK)"
+        check: "call_release"
+        blocking: true
+        rfc_refs: ["RFC 3261"]
+        recommendation: >
+          Contrôler la propagation des BYE de part et d'autre du trunk et
+          l'absence de sessions fantômes (supervision des dialogues).
+      - id: "BC-03"
+        title: "Ordre de priorité des codecs conforme au profil de trunk"
+        check: "codec_order"
+        blocking: false
+        rfc_refs: ["RFC 3264"]
+        recommendation: >
+          Aligner l'ordre de préférence des codecs de l'IPBX et de la
+          plateforme opérateur sur l'ordre imposé par le profil de trunk.
+      - id: "BC-04"
+        title: "Négociation DTMF conforme au profil (hors-bande / inband)"
+        check: "dtmf_mode"
+        blocking: false
+        rfc_refs: ["RFC 4733"]
+        recommendation: >
+          Configurer le mode DTMF de l'IPBX (telephone-event / inband) en
+          cohérence avec le profil du trunk et les équipements distants (SVI).
+      - id: "BC-05"
+        title: "Méthodes SIP annoncées (Allow) conformes à la whitelist"
+        check: "allow_whitelist"
+        blocking: false
+        rfc_refs: ["RFC 3261"]
+        recommendation: >
+          Restreindre les méthodes SIP annoncées et utilisées sur le trunk à
+          la whitelist du profil ; filtrer les méthodes non autorisées côté
+          IPBX ou SBC.
+      - id: "BC-06"
+        title: "Codes de rejet d'appel conformes aux usages RFC 3261 (480/486)"
+        check: "rejection_codes"
+        blocking: false
+        rfc_refs: ["RFC 3261", "ITU-T Q.1912.5"]
+        recommendation: >
+          Vérifier la cartographie des causes de rejet de l'IPBX : non-réponse
+          attendue en « 480 Temporarily Unavailable », occupation en
+          « 486 Busy Here ».
+      - id: "BC-07"
+        title: "Session Timer (Session-Expires / Min-SE)"
+        check: "session_timer"
+        blocking: false
+        rfc_refs: ["RFC 4028"]
+        recommendation: >
+          Harmoniser Session-Expires, Min-SE, refresher et méthode de
+          rafraîchissement (RE-INVITE/UPDATE) entre IPBX et opérateur.
+
+  - id: "RT"
+    name: "Renvoi et transfert"
+    scenario: >
+      Renvois immédiats (CFU), sur occupation (CFB) et sur non-réponse (CFNR),
+      transferts aveugles et supervisés. Les renvois et transferts doivent
+      être émis sur le réseau opérateur au travers de RE-INVITE, sans en-tête
+      interdit par le profil de trunk.
+    cases:
+      - id: "RT-01"
+        title: "Renvoi/transfert émis via RE-INVITE"
+        check: "forward_reinvite"
+        blocking: false
+        rfc_refs: ["RFC 3261"]
+        recommendation: >
+          Configurer l'IPBX pour émettre les renvois/transferts en RE-INVITE
+          sur le trunk (et non en REFER si celui-ci n'est pas autorisé).
+      - id: "RT-02"
+        title: "Signalisation du renvoi (181 Call Is Being Forwarded)"
+        check: "forwarded_181"
+        blocking: false
+        rfc_refs: ["RFC 3261"]
+        recommendation: >
+          Activer l'émission de la réponse provisoire 181 lors des renvois
+          immédiats et sur occupation.
+      - id: "RT-03"
+        title: "Absence d'en-têtes interdits (Referred-By) sur le trunk"
+        check: "no_referred_by"
+        blocking: false
+        rfc_refs: ["RFC 3515", "RFC 1918"]
+        recommendation: >
+          Supprimer l'en-tête Referred-By des RE-INVITE émis vers l'opérateur
+          (risque de fuite d'adressage LAN privé vers le réseau opérateur).
+
+  - id: "IF"
+    name: "Interaction Features"
+    scenario: >
+      Appels sortants masqués (CLIR) activés depuis le poste ou par préfixe.
+      L'identité réelle de l'appelant doit être portée par P-Asserted-Identity
+      et le masquage signalé par l'en-tête Privacy.
+    cases:
+      - id: "IF-01"
+        title: "Appel masqué : en-tête Privacy conforme"
+        check: "clir_privacy"
+        blocking: false
+        rfc_refs: ["RFC 3323"]
+        recommendation: >
+          Positionner l'en-tête Privacy (valeur « id » ou équivalent accepté)
+          sur les appels masqués émis vers le trunk.
+      - id: "IF-02"
+        title: "Appel masqué : P-Asserted-Identity présent"
+        check: "clir_pai"
+        blocking: true
+        rfc_refs: ["RFC 3325", "RFC 3324"]
+        recommendation: >
+          Toujours transmettre l'identité réelle dans P-Asserted-Identity sur
+          les appels masqués : l'opérateur en a besoin pour la facturation et
+          les obligations légales.
+
+  - id: "FX"
+    name: "Fax Modem"
+    scenario: >
+      Transmissions de fax (G3/SG3) au travers du trunk, via passerelle VoIP
+      ou serveur de fax. Le transport du fax doit respecter le mode autorisé
+      par le profil de trunk (T.38 ou G.711A pass-through).
+    cases:
+      - id: "FX-01"
+        title: "Transport fax conforme au profil de trunk (T.38 / G.711A)"
+        check: "fax_transport"
+        blocking: false
+        rfc_refs: ["ITU-T T.38", "RFC 3264"]
+        recommendation: >
+          Configurer les équipements fax (passerelle VoIP, IPBX) dans le mode
+          de transport autorisé par le profil du trunk ; désactiver T.38 si
+          seul le G.711A est autorisé.
+      - id: "FX-02"
+        title: "Bascule de codec en cours de session (RE-INVITE fax)"
+        check: "reinvite_codec_change"
+        blocking: false
+        rfc_refs: ["RFC 3264"]
+        recommendation: >
+          Vérifier que la plateforme opérateur émet systématiquement le
+          RE-INVITE de bascule codec (ex : G.711A) au démarrage du fax.
+
+  - id: "SO"
+    name: "SIP OPTIONS"
+    scenario: >
+      Supervision du trunk par messages SIP OPTIONS échangés en tandem entre
+      l'IPBX et la plateforme opérateur, à la périodicité définie par le
+      profil, chaque OPTIONS devant être acquitté par un 200 OK.
+    cases:
+      - id: "SO-01"
+        title: "Périodicité du keep-alive SIP OPTIONS"
+        check: "options_keepalive"
+        blocking: false
+        rfc_refs: ["RFC 3261"]
+        recommendation: >
+          Ajuster la périodicité d'émission des OPTIONS de l'IPBX à la valeur
+          du profil de trunk (tolérance comprise).
+      - id: "SO-02"
+        title: "Acquittement des OPTIONS (200 OK)"
+        check: "options_answered"
+        blocking: false
+        rfc_refs: ["RFC 3261"]
+        recommendation: >
+          Vérifier que chaque extrémité répond 200 OK aux OPTIONS de
+          supervision ; un OPTIONS non acquitté peut provoquer la mise hors
+          service du trunk.
+
+  - id: "RC"
+    name: "Redondance et CAC"
+    scenario: >
+      Contrôle d'admission des appels (CAC) par limitation du nombre d'appels
+      simultanés sur le trunk : les appels excédentaires doivent être rejetés
+      en « 503 Service Unavailable » (cause No Circuit/Channel Available).
+    cases:
+      - id: "RC-01"
+        title: "Rejet des appels excédentaires en 503 (CAC)"
+        check: "cac_503"
+        blocking: false
+        rfc_refs: ["RFC 3261", "ITU-T Q.1912.5"]
+        recommendation: >
+          Corréler les 503 observés avec la limite d'appels simultanés
+          configurée ; distinguer un rejet CAC volontaire d'une
+          indisponibilité de la plateforme opérateur.
+
+  - id: "EU"
+    name: "Appel d'urgence"
+    scenario: >
+      Appels vers les numéros d'urgence en configuration mono ou multisite.
+      L'IPBX doit présenter le numéro de désignation d'installation (NDI) du
+      site de l'utilisateur dans P-Asserted-Identity (et From), afin que les
+      services d'urgence puissent identifier et rappeler le site.
+    cases:
+      - id: "EU-01"
+        title: "Identité du site (NDI) présentée sur appel d'urgence"
+        check: "emergency_pai"
+        blocking: true
+        rfc_refs: ["RFC 3325"]
+        recommendation: >
+          Ajouter systématiquement l'en-tête P-Asserted-Identity portant le
+          NDI du site sur les appels d'urgence (obligatoire pour le rappel
+          par les services de secours) et router le NDI vers un poste joignable.
+
+  - id: "RG"
+    name: "Enregistrement SIP"
+    scenario: >
+      Enregistrement du trunk auprès de la plateforme opérateur (REGISTER),
+      lorsque le profil de trunk le requiert ou l'autorise.
+    cases:
+      - id: "RG-01"
+        title: "Enregistrement SIP (REGISTER → 200 OK)"
+        check: "register_success"
+        blocking: false
+        rfc_refs: ["RFC 3261", "RFC 3608"]
+        recommendation: >
+          Vérifier les identifiants d'enregistrement (login/NDI, domaine
+          opérateur) et la périodicité de réenregistrement.
+
+# -----------------------------------------------------------------------------
+# Références normatives reprises en annexe des rapports générés.
+# -----------------------------------------------------------------------------
+references:
+  - reference: "SIP Protocol"
+    document: "RFC 3261"
+  - reference: "Offer-Answer model"
+    document: "RFC 3264"
+  - reference: "Session Description Protocol"
+    document: "RFC 4566"
+  - reference: "DTMF Digits handling"
+    document: "RFC 4733"
+  - reference: "A Privacy Mechanism for SIP"
+    document: "RFC 3323"
+  - reference: "Network asserted identity (requirements)"
+    document: "RFC 3324"
+  - reference: "Private extensions for asserted identity"
+    document: "RFC 3325"
+  - reference: "Reason Header"
+    document: "RFC 3326"
+  - reference: "SIP REFER method"
+    document: "RFC 3515"
+  - reference: "Symmetric Response Routing (rport)"
+    document: "RFC 3581"
+  - reference: "Service route discovery during registration"
+    document: "RFC 3608"
+  - reference: "Session Timers in SIP"
+    document: "RFC 4028"
+  - reference: "SIP interworking and release cause mapping"
+    document: "ITU-T Q.1912.5"

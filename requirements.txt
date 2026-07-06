@@ -1,4 +1,4 @@
-# IVSA - Ilexia Validation & Security Automator
+# IVSA - Interop Validation & Security Automator
 # Dépendances d'exécution. Nécessite également le binaire `tshark` (Wireshark
 # CLI) installé sur le système et accessible dans le PATH (paquet système
 # "wireshark-cli" / "tshark" selon la distribution) : Pyshark s'appuie sur ce

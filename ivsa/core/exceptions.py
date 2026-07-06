@@ -26,6 +26,11 @@ class ReportGenerationError(IvsaError):
     """Le rapport Word n'a pas pu être généré à partir du gabarit fourni."""
 
 
+class TemplateCorruptedError(ReportGenerationError):
+    """Le gabarit `.docx` n'est pas une archive OOXML lisible (fichier
+    tronqué, écrasé ou non généré par `scripts.build_report_template`)."""
+
+
 class EcsExportError(IvsaError):
     """Les événements ECS n'ont pas pu être sérialisés ou écrits sur disque."""
 

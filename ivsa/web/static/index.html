@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>IVSA — Validation d'interopérabilité Trunk SIP</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1><span>IVSA</span> — Validation &amp; audit de Trunks SIP</h1>
+    <div class="health" id="health">
+      <span class="pill"><span class="dot"></span> TShark</span>
+      <span class="pill"><span class="dot"></span> Ollama</span>
+    </div>
+  </header>
+
+  <nav id="tabs">
+    <button data-tab="captures" class="active">Captures</button>
+    <button data-tab="overview">Vue d'ensemble</button>
+    <button data-tab="topology">Topologie</button>
+    <button data-tab="audit">Conformité</button>
+    <button data-tab="campaign">Campagne</button>
+    <button data-tab="diff">Dérive</button>
+    <button data-tab="ai">Rapport IA</button>
+  </nav>
+
+  <main>
+    <!-- ================================================== Captures -->
+    <section class="tab active" id="tab-captures">
+      <div class="card">
+        <div class="dropzone" id="dropzone">
+          <strong>Déposer une capture .pcap / .pcapng ici</strong><br>
+          ou cliquer pour sélectionner un fichier — l'analyse démarre automatiquement.
+        </div>
+        <input type="file" id="file-input" accept=".pcap,.pcapng,.cap" multiple hidden>
+      </div>
+      <div class="card">
+        <h2>Captures analysées</h2>
+        <div class="table-wrap"><table id="captures-table">
+          <thead>
+            <tr>
+              <th>Capture</th><th>Statut</th><th class="num">Paquets</th>
+              <th class="num">Msgs SIP</th><th class="num">Dialogues</th>
+              <th class="num">INVITE %</th><th></th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table></div>
+        <div class="empty" id="captures-empty">Aucune capture pour le moment.</div>
+      </div>
+    </section>
+
+    <!-- ================================================== Vue d'ensemble -->
+    <section class="tab" id="tab-overview">
+      <div id="overview-content"></div>
+    </section>
+
+    <!-- ================================================== Topologie -->
+    <section class="tab" id="tab-topology">
+      <div id="topology-content"></div>
+    </section>
+
+    <!-- ================================================== Conformité -->
+    <section class="tab" id="tab-audit">
+      <div class="card">
+        <h2>Audit de conformité / sécurité (référentiel de règles)</h2>
+        <p class="hint">
+          Applique le référentiel <code>rules.yaml</code> (matrice NAT, en-têtes interdits,
+          codecs, machine d'état RFC 3261, supervision OPTIONS...) à la capture sélectionnée.
+        </p>
+        <div class="form-grid">
+          <label class="field">IP SBC opérateur — signalisation SIP (séparées par des virgules)
+            <input type="text" id="audit-sbc-sip" placeholder="ex : 203.0.113.10">
+          </label>
+          <label class="field">IP SBC opérateur — média RTP
+            <input type="text" id="audit-sbc-rtp" placeholder="ex : 203.0.113.10">
+          </label>
+        </div>
+        <h3>Contexte du rapport (en-tête du rapport Word)</h3>
+        <div class="form-grid">
+          <label class="field">Client<input type="text" id="audit-client" placeholder="optionnel"></label>
+          <label class="field">Site<input type="text" id="audit-site" placeholder="optionnel"></label>
+          <label class="field">IPBX (constructeur)<input type="text" id="audit-ipbx-vendor" placeholder="optionnel"></label>
+          <label class="field">Version IPBX<input type="text" id="audit-ipbx-version" placeholder="optionnel"></label>
+          <label class="field">Opérateur<input type="text" id="audit-operator" placeholder="optionnel"></label>
+          <label class="field">Type de Trunk<input type="text" id="audit-trunk-type" placeholder="ex : Trunk SIP OTT"></label>
+        </div>
+        <div class="actions-row" style="margin-top:12px">
+          <button class="action" id="audit-run">Lancer l'audit</button>
+          <button class="ghost" id="audit-dl-docx" disabled>Rapport Word (.docx)</button>
+          <button class="ghost" id="audit-dl-ecs" disabled>Export SIEM (.ndjson)</button>
+        </div>
+      </div>
+      <div id="audit-results"></div>
+    </section>
+
+    <!-- ================================================== Campagne -->
+    <section class="tab" id="tab-campaign">
+      <div class="card">
+        <h2>Campagne de tests d'interopérabilité</h2>
+        <p class="hint">
+          Exécute le plan de tests générique (appel de base, renvoi/transfert, interaction
+          features, fax, SIP OPTIONS, CAC, appel d'urgence, enregistrement) sur la capture
+          sélectionnée, puis génère le rapport au format des rapports d'interopérabilité.
+        </p>
+        <h3>Environnement (injecté dans le rapport)</h3>
+        <div class="form-grid">
+          <label class="field">Organisation<input type="text" id="env-organization" value="Organisation"></label>
+          <label class="field">Testeur / analyste<input type="text" id="env-tester" value="IVSA"></label>
+          <label class="field">Opérateur<input type="text" id="env-operator" value="Opérateur"></label>
+          <label class="field">Type de trunk<input type="text" id="env-trunk-type" value="Trunk SIP OTT"></label>
+          <label class="field">IPBX (constructeur)<input type="text" id="env-ipbx-vendor" value="IPBX"></label>
+          <label class="field">Version IPBX<input type="text" id="env-ipbx-version" placeholder="ex : R7.0"></label>
+          <label class="field">Site<input type="text" id="env-site" placeholder="optionnel"></label>
+        </div>
+        <h3>Profil de trunk (surcharges)</h3>
+        <div class="form-grid">
+          <label class="field">Ordre des codecs (séparés par des virgules)
+            <input type="text" id="prof-codec-order" placeholder="ex : G729,PCMA">
+          </label>
+          <label class="field">Mode DTMF
+            <select id="prof-dtmf">
+              <option value="">(défaut du plan)</option>
+              <option value="rfc4733">Hors-bande (RFC 4733)</option>
+              <option value="inband">Inband</option>
+              <option value="both">Les deux</option>
+            </select>
+          </label>
+          <label class="field">Transport fax
+            <select id="prof-fax">
+              <option value="">(défaut du plan)</option>
+              <option value="g711a">G.711A uniquement</option>
+              <option value="t38">T.38</option>
+              <option value="both">T.38 ou G.711A</option>
+            </select>
+          </label>
+          <label class="field">Période OPTIONS (secondes)
+            <input type="number" id="prof-options-period" placeholder="ex : 60">
+          </label>
+          <label class="field">Enregistrement SIP
+            <select id="prof-registration">
+              <option value="">(défaut du plan)</option>
+              <option value="required">Obligatoire</option>
+              <option value="optional">Facultatif</option>
+              <option value="disabled">Désactivé</option>
+            </select>
+          </label>
+        </div>
+        <div class="actions-row" style="margin-top:12px">
+          <button class="action" id="campaign-run">Lancer la campagne</button>
+          <button class="ghost" id="campaign-dl-md" disabled>Rapport .md</button>
+          <button class="ghost" id="campaign-dl-docx" disabled>Rapport .docx</button>
+          <button class="ghost" id="campaign-guide" disabled>Guide de configuration</button>
+        </div>
+      </div>
+      <div id="campaign-results"></div>
+      <div id="guide-output"></div>
+    </section>
+
+    <!-- ================================================== Dérive -->
+    <section class="tab" id="tab-diff">
+      <div class="card">
+        <h2>Détection de dérive entre deux captures</h2>
+        <p class="hint">
+          Compare la topologie, les équipements et les KPI de deux captures analysées
+          (nouveaux équipements, changements d'IP/MAC/firmware, dérive des taux de succès).
+        </p>
+        <div class="form-grid">
+          <label class="field">Capture de référence (baseline)<select id="diff-baseline"></select></label>
+          <label class="field">Capture courante<select id="diff-current"></select></label>
+        </div>
+        <div class="actions-row" style="margin-top:12px">
+          <button class="action" id="diff-run">Comparer</button>
+        </div>
+      </div>
+      <div id="diff-results"></div>
+    </section>
+
+    <!-- ================================================== Rapport IA -->
+    <section class="tab" id="tab-ai">
+      <div class="card">
+        <h2>Rapport d'audit IA (Ollama local)</h2>
+        <p class="hint">
+          Génère un rapport d'audit en langage naturel à partir de l'analyse de la capture
+          sélectionnée, via un modèle Ollama exécuté localement (aucune donnée ne quitte la
+          machine). La coordination complète des analyses par l'IA locale arrivera dans une
+          itération ultérieure.
+        </p>
+        <div class="form-grid">
+          <label class="field">Modèle<input type="text" id="ai-model" value="gemma2:2b"></label>
+          <label class="field">URL Ollama<input type="text" id="ai-url" value="http://localhost:11434/api/generate"></label>
+        </div>
+        <div class="actions-row" style="margin-top:12px">
+          <button class="action" id="ai-run">Générer le rapport</button>
+          <button class="ghost" id="ai-dl" disabled>Télécharger .md</button>
+        </div>
+      </div>
+      <div id="ai-results"></div>
+    </section>
+  </main>
+
+  <div id="toasts"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

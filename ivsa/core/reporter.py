@@ -4,30 +4,38 @@ Charge le gabarit `templates/audit_report_template.docx` (charte graphique
 et structure du rapport) et y injecte, via `docxtpl` (moteur de template Jinja2
 appliqué à des documents Word), les résultats structurés d'une analyse
 (`AnalysisResult`) : statut PASS/FAIL par point de contrôle, description
-technique de chaque écart, risque cyber associé et préconisation de
-remédiation.
+technique de chaque écart, risque cyber associé, préconisation de
+remédiation, et indicateurs de la capture (taux de succès INVITE/REGISTER).
 """
 
 from __future__ import annotations
 
+import zipfile
 from pathlib import Path
 
+from docx.opc.exceptions import PackageNotFoundError
 from docxtpl import DocxTemplate
 from jinja2 import TemplateSyntaxError
 
-from ivsa.core.exceptions import ReportGenerationError
+from ivsa.core.exceptions import ReportGenerationError, TemplateCorruptedError
+from ivsa.core.kpi import KpiReport
 from ivsa.core.models import AnalysisResult, Severity
 
 DEFAULT_TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "templates" / "audit_report_template.docx"
 
 
-def _build_render_context(result: AnalysisResult, ruleset_sources: list[str]) -> dict:
+def _build_render_context(
+    result: AnalysisResult,
+    ruleset_sources: list[str],
+    kpi: KpiReport | None,
+) -> dict:
     dumped = result.model_dump(mode="json")
+    breakdown = result.severity_breakdown()
 
     severity_summary = [
-        {"label": severity.value, "count": result.severity_breakdown()[severity.value]}
+        {"label": severity.value, "count": breakdown[severity.value]}
         for severity in Severity
-        if result.severity_breakdown()[severity.value] > 0
+        if breakdown[severity.value] > 0
     ]
 
     return {
@@ -38,6 +46,7 @@ def _build_render_context(result: AnalysisResult, ruleset_sources: list[str]) ->
         "warning_count": result.warning_count,
         "severity_summary": severity_summary,
         "ruleset_sources": ruleset_sources,
+        "kpi": kpi.model_dump(mode="json") if kpi is not None else None,
     }
 
 
@@ -48,23 +57,35 @@ class ReportBuilder:
         self.template_path = Path(template_path)
         if not self.template_path.is_file():
             raise ReportGenerationError(f"Gabarit de rapport introuvable : {self.template_path}")
+        # Un .docx est une archive zip OOXML : un fichier tronqué ou écrasé
+        # est rejeté ici plutôt qu'au moment du rendu.
+        if not zipfile.is_zipfile(self.template_path):
+            raise TemplateCorruptedError(
+                f"Gabarit de rapport corrompu (archive OOXML illisible) : {self.template_path}"
+            )
 
     def render(
         self,
         result: AnalysisResult,
         output_path: str | Path,
         ruleset_sources: list[str] | None = None,
+        kpi: KpiReport | None = None,
     ) -> Path:
         """Rend le rapport Word final et l'écrit sur disque, retourne son chemin."""
 
         destination = Path(output_path)
+        context = _build_render_context(result, ruleset_sources or [], kpi)
+
         try:
             template = DocxTemplate(str(self.template_path))
-            context = _build_render_context(result, ruleset_sources or [])
             template.render(context, autoescape=True)
         except TemplateSyntaxError as exc:
             raise ReportGenerationError(
                 f"Le gabarit {self.template_path} contient une erreur de syntaxe Jinja2 : {exc}"
+            ) from exc
+        except (zipfile.BadZipFile, PackageNotFoundError) as exc:
+            raise TemplateCorruptedError(
+                f"Gabarit de rapport corrompu (archive OOXML illisible) : {self.template_path}"
             ) from exc
         except Exception as exc:  # frontière avec docxtpl / python-docx / lxml
             raise ReportGenerationError(

@@ -31,6 +31,24 @@ def _set_cell_shading(cell, hex_color: str) -> None:
     shading_element.append(shd)
 
 
+def _prevent_row_split(row) -> None:
+    """Interdit la coupure de la ligne sur un saut de page (`w:cantSplit`) :
+    une anomalie du tableau de conformité reste affichée d'un seul tenant.
+    La propriété est clonée par docxtpl avec la ligne gabarit des boucles
+    `{%tr for %}`, elle s'applique donc à chaque ligne générée au rendu."""
+
+    tr_pr = row._tr.get_or_add_trPr()
+    tr_pr.append(tr_pr.makeelement(qn("w:cantSplit"), {}))
+
+
+def _repeat_as_header(row) -> None:
+    """Marque la ligne comme en-tête répété (`w:tblHeader`) sur chaque page
+    lorsque le tableau s'étale au-delà d'un saut de page."""
+
+    tr_pr = row._tr.get_or_add_trPr()
+    tr_pr.append(tr_pr.makeelement(qn("w:tblHeader"), {}))
+
+
 def _add_tag_paragraph(document: Document, tag: str) -> None:
     """Ajoute un paragraphe contenant une unique balise Jinja, dans un run
     unique et non stylé (indispensable pour que docxtpl détecte la balise :
@@ -87,14 +105,16 @@ def build() -> Path:
     info_table.alignment = WD_TABLE_ALIGNMENT.CENTER
 
     info_rows = [
-        ("Client", "{{ metadata.client_name }}"),
-        ("Site", "{{ metadata.site_name }}"),
+        ("Client", '{{ metadata.client_name or "Non renseigné" }}'),
+        ("Site", '{{ metadata.site_name or "Non renseigné" }}'),
         ("Date d'analyse", "{{ metadata.analysis_timestamp }}"),
         ("Analyste", "{{ metadata.analyst }}"),
         ("Fichier de capture analysé", "{{ metadata.pcap_filename }}"),
-        ("Éditeur / Version IPBX", "{{ metadata.ipbx_vendor }} {{ metadata.ipbx_version }}"),
-        ("Opérateur", "{{ metadata.operator }}"),
-        ("Type de Trunk", "{{ metadata.trunk_type }}"),
+        ("Éditeur / Version IPBX", '{{ metadata.ipbx_vendor or "Non renseigné" }} {{ metadata.ipbx_version or "" }}'),
+        ("Opérateur", '{{ metadata.operator or "Non renseigné" }}'),
+        ("Type de Trunk", '{{ metadata.trunk_type or "Non renseigné" }}'),
+        ("SBC opérateur — signalisation SIP", '{{ metadata.sbc_sip_endpoint or "Non renseigné" }}'),
+        ("SBC opérateur — média RTP", '{{ metadata.sbc_rtp_endpoint or "Non renseigné" }}'),
         ("Trames capturées / Messages SIP / Dialogues", "{{ metadata.total_packets_captured }} / {{ metadata.total_sip_messages }} / {{ metadata.total_sip_dialogs }}"),
         ("Référentiel de règles appliqué", "{{ metadata.ruleset_name }} (v{{ metadata.ruleset_version }})"),
     ]
@@ -125,6 +145,26 @@ def build() -> Path:
         row_cells = summary_table.add_row().cells
         row_cells[0].paragraphs[0].add_run(label)
         row_cells[1].paragraphs[0].add_run(tag)
+
+    document.add_paragraph()
+    _add_tag_paragraph(document, "{% if kpi %}")
+    document.add_paragraph().add_run("Taux de succès des transactions SIP observées :").bold = True
+
+    kpi_table = document.add_table(rows=1, cols=5)
+    kpi_table.style = "Light Grid Accent 1"
+    kpi_header = kpi_table.rows[0].cells
+    for index, label in enumerate(["Transaction", "Total", "Succès", "Échecs", "Taux de succès"]):
+        kpi_header[index].paragraphs[0].add_run(label).bold = True
+        _set_cell_shading(kpi_header[index], "D9E2F3")
+
+    for method_key, label in (("invite", "INVITE (établissement d'appel)"), ("registration", "REGISTER (enregistrement)")):
+        row_cells = kpi_table.add_row().cells
+        row_cells[0].paragraphs[0].add_run(label)
+        row_cells[1].paragraphs[0].add_run("{{ kpi." + method_key + ".total_transactions }}")
+        row_cells[2].paragraphs[0].add_run("{{ kpi." + method_key + ".successful }}")
+        row_cells[3].paragraphs[0].add_run("{{ kpi." + method_key + ".failed }}")
+        row_cells[4].paragraphs[0].add_run("{{ kpi." + method_key + ".success_rate_percent }} %")
+    _add_tag_paragraph(document, "{% endif %}")
 
     document.add_paragraph()
     document.add_paragraph().add_run("Répartition des anomalies par sévérité :").bold = True
@@ -177,7 +217,7 @@ def build() -> Path:
     body_cells[3].paragraphs[0].add_run("{{ anomaly.cyber_risk }}")
     body_cells[4].paragraphs[0].add_run("{{ anomaly.remediation }}")
     body_cells[5].paragraphs[0].add_run(
-        "{{ anomaly.source_reference }} (trames : {{ anomaly.frame_numbers }})"
+        '{{ anomaly.source_reference }} (trames : {{ anomaly.frame_numbers | join(", ") }})'
     )
 
     detail_close_marker = detail_table.add_row().cells
@@ -211,6 +251,15 @@ def build() -> Path:
     footer_run.italic = True
     footer_run.font.size = Pt(8)
     footer_run.font.color.rgb = _REPORT_GREY
+
+    # --------------------------------------------------- Pagination des tableaux
+    # Aucune ligne coupée par un saut de page, et en-têtes répétés quand un
+    # tableau s'étale sur plusieurs pages.
+    for table in document.tables:
+        for row in table.rows:
+            _prevent_row_split(row)
+    for table in (summary_table, severity_table, kpi_table, detail_table):
+        _repeat_as_header(table.rows[0])
 
     TEMPLATE_PATH.parent.mkdir(parents=True, exist_ok=True)
     document.save(str(TEMPLATE_PATH))

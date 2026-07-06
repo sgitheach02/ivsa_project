@@ -9,3 +9,13 @@ dist/
 rapport_audit_ivsa.docx
 *.ndjson
 audit_report.md
+
+# Base de connaissances documentaire locale (guides/rapports/captures de
+# reference, potentiellement confidentiels) : jamais versionnee.
+/*.pdf
+/*.docx
+/*.pcapng
+/*.pcap
+guide_configuration.md
+rapport_interop.*
+campagne.json

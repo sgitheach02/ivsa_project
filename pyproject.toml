@@ -28,9 +28,11 @@ dev = ["pytest>=8.0,<10.0"]
 
 [project.scripts]
 ivsa = "ivsa.cli:main"
+ivsa-campaign = "ivsa.campaign:main"
+ivsa-web = "ivsa.web.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["ivsa*"]
 
 [tool.setuptools.package-data]
-ivsa = ["config/*.yaml", "templates/*.docx"]
+ivsa = ["config/*.yaml", "templates/*.docx", "web/static/*"]
